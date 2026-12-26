@@ -1,4 +1,4 @@
-# Lab 1: Kubernetes resilience — probes, HPA, PDB
+# Kubernetes resilience — probes, HPA, PDB
 # Apply: kubectl apply -f kubernetes/resilience.yaml
 apiVersion: apps/v1
 kind: Deployment
