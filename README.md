@@ -1,78 +1,45 @@
-# DevSecOps Labs 🛡️
+# Platform Engineering Notes
 
-Hands-on labs for **Kubernetes, OpenShift, and DevSecOps** — small, runnable examples that show how production platforms scale, heal, and ship securely.
+Reference implementations and working notes from production platform work — Kubernetes and OpenShift operations, delivery pipelines, and the security controls around them. Kept deliberately small: each item is the pattern I reach for, with the reasoning attached.
 
-By [Syed Aziz (@syedaziz10)](https://github.com/syedaziz10) — Cloud & DevSecOps Engineer, multi-cloud, OpenShift & Kubernetes.
+## Contents
 
-## Labs
+### Workload resilience on Kubernetes
+[`kubernetes/resilience.yaml`](kubernetes/resilience.yaml)
 
-| # | Lab | What you learn |
-|---|---|---|
-| 1 | Kubernetes resilience: HPA, PDB & probes | Autoscaling on CPU, protecting availability during disruptions, liveness/readiness/startup probes |
-| 2 | OpenShift hello app: Route, scale & self-healing | Deploy an app, expose it with a Route, scale replicas, delete a pod and watch it heal |
-| 3 | Pipeline security gates | SonarQube quality gate + Trivy image/IaC scanning failing the build on critical findings |
+A baseline Deployment pattern: startup, readiness, and liveness probes tuned separately, resource requests set so the HPA has something meaningful to measure, an HPA scaling 2–6 replicas at 60% CPU, and a PodDisruptionBudget so node drains and cluster upgrades do not take the service below one available pod.
 
----
-
-## Lab 1 — Kubernetes: HPA, PodDisruptionBudget & probes
-
-Key ideas:
-- **Readiness probe** — only send traffic to pods that are ready.
-- **Liveness probe** — restart containers that are stuck.
-- **Startup probe** — give slow-starting apps time before liveness checks begin.
-- **HPA** — scale replicas automatically on CPU/memory (requires metrics-server).
-- **PDB** — keep a minimum number of pods available during voluntary disruptions (drains, upgrades).
+Notes:
+- Readiness gates traffic; liveness restarts a wedged process. Conflating the two causes cascading restarts under load.
+- HPA utilization is relative to requests. Without realistic requests the autoscaler is guessing.
+- A PDB only constrains voluntary disruptions. It will not save you from a node failure, and an overly strict PDB will block cluster maintenance.
 
 ```bash
 kubectl apply -f kubernetes/resilience.yaml
 kubectl get deploy,pods,hpa,pdb
 kubectl describe hpa hello-hpa
-# Generate load, then watch replicas scale:
-kubectl get hpa hello-hpa -w
 ```
 
-Manifest: [`kubernetes/resilience.yaml`](kubernetes/resilience.yaml) — Deployment with probes and resource requests/limits, Service, HPA (2–6 replicas, 60% CPU), and PDB (`minAvailable: 1`).
-
-## Lab 2 — OpenShift: hello app, Route, scale & self-healing
+### OpenShift: exposing and scaling a workload
 
 ```bash
-oc new-project devsecops-labs
+oc new-project platform-notes
 oc new-app --name=hello --image=nginxinc/nginx-unprivileged:stable-alpine --as-deployment-config=false
-oc expose svc/hello            # creates a Route
-oc get route hello             # open the HOST/URL in a browser
+oc expose svc/hello
+oc get route hello
 oc scale deploy/hello --replicas=3
 oc get pods -w
-# Self-healing: delete a pod and watch OpenShift recreate it
-oc delete pod <pod-name>
-oc get pods -w
 ```
 
-What to observe: the Route gives the app a public hostname, scaling adds pods behind the Service, and deleting a pod triggers the Deployment to restore the desired replica count automatically.
+The Route terminates at the router and forwards to the Service, so scaling and pod replacement happen behind a stable hostname. Deleting a pod is the quickest sanity check that the Deployment, not an individual pod, owns the desired state.
 
-## Lab 3 — Pipeline security gates (SonarQube + Trivy)
+### CI/CD security gates
+[`.gitlab-ci.yml`](.gitlab-ci.yml)
 
-Shift security left: fail the pipeline before a vulnerable image is ever deployed.
+Pipeline structure used across projects: test, SonarQube analysis with the quality gate enforced (`sonar.qualitygate.wait=true`), image build, then Trivy scans of both the image and the IaC/configuration in the repo. High and critical fixable findings fail the pipeline; deployment is a GitOps sync (ArgoCD) that only happens on a green pipeline, so what runs in the cluster is always traceable to a commit that passed the gates.
 
-1. **SAST / quality gate — SonarQube:** scan source code; the pipeline waits for the quality gate and fails if it does not pass.
-2. **Image & IaC scan — Trivy:** scan the built container image (and Terraform/Kubernetes files) and fail on `HIGH,CRITICAL` fixable vulnerabilities.
-3. **Deploy only on green:** ArgoCD syncs the new image only after both gates pass.
+The same stages map to Jenkins (`withSonarQubeEnv` / `waitForQualityGate` plus a Trivy step) — the tooling changes, the gate placement does not.
 
-Example GitLab CI: [`.gitlab-ci.yml`](.gitlab-ci.yml) with `test → sonar → build → trivy → deploy` stages. The same gates map directly to Jenkins (`withSonarQubeEnv` + `waitForQualityGate`, Trivy CLI step) and GitHub Actions.
+## Stack
 
-```bash
-# Run Trivy locally against any image:
-trivy image --severity HIGH,CRITICAL --exit-code 1 nginxinc/nginx-unprivileged:stable-alpine
-```
-
-## Prerequisites
-- A Kubernetes cluster (kind/minikube/k3s) with metrics-server, or an OpenShift cluster / Developer Sandbox
-- `kubectl` and/or `oc` CLI
-- Optional: SonarQube, Trivy, Jenkins/GitLab, ArgoCD, Prometheus & Grafana
-
-## Roadmap
-- [ ] Terraform multi-cloud modules (AWS / Azure / GCP)
-- [ ] ArgoCD GitOps app-of-apps
-- [ ] Prometheus + Grafana dashboards and alerts
-- [ ] OpenShift Virtualization notes (EX316 preparation)
-
-> Secure by design, automated by default, observable in production.
+Kubernetes · OpenShift · Terraform · ArgoCD · Jenkins · GitLab CI · SonarQube · Trivy · Prometheus · Grafana · Linux
