@@ -43,3 +43,18 @@ The same stages map to Jenkins (`withSonarQubeEnv` / `waitForQualityGate` plus a
 ## Stack
 
 Kubernetes · OpenShift · Terraform · ArgoCD · Jenkins · GitLab CI · SonarQube · Trivy · Prometheus · Grafana · Linux
+
+
+## Reference flow
+
+```mermaid
+flowchart LR
+    A[Commit] --> B[CI pipeline]
+    B --> C[SonarQube gate]
+    C --> D[Trivy scan]
+    D --> E[ArgoCD sync]
+    E --> F[Deployment: probes + requests]
+    F --> G[HPA 2-6 replicas]
+    F --> H[PDB minAvailable 1]
+    G --> I[Service / Route]
+```
