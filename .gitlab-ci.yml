@@ -1,0 +1,56 @@
+# Lab 3: Pipeline security gates — SonarQube quality gate + Trivy scan
+# Deploy only happens if both gates pass. Adapt variables to your registry/SonarQube.
+stages:
+  - test
+  - sonar
+  - build
+  - scan
+  - deploy
+
+variables:
+  IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+
+test:
+  stage: test
+  script:
+    - echo "Run unit tests here"
+
+sonarqube:
+  stage: sonar
+  image: sonarsource/sonar-scanner-cli:latest
+  variables:
+    SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
+  script:
+    - sonar-scanner -Dsonar.projectKey=devsecops-labs -Dsonar.qualitygate.wait=true
+  allow_failure: false
+
+build:
+  stage: build
+  script:
+    - docker build -t $IMAGE .
+    - docker push $IMAGE
+
+trivy-image-scan:
+  stage: scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $IMAGE
+  allow_failure: false
+
+trivy-config-scan:
+  stage: scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - trivy config --severity HIGH,CRITICAL --exit-code 1 .
+  allow_failure: false
+
+deploy:
+  stage: deploy
+  script:
+    - echo "Gates passed — update GitOps repo / let ArgoCD sync $IMAGE"
+  only:
+    - main
