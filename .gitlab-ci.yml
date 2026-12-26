@@ -1,5 +1,5 @@
-# Lab 3: Pipeline security gates — SonarQube quality gate + Trivy scan
-# Deploy only happens if both gates pass. Adapt variables to your registry/SonarQube.
+# Pipeline security gates — SonarQube quality gate + Trivy scan
+# Deployment proceeds only if both gates pass.
 stages:
   - test
   - sonar
@@ -21,7 +21,7 @@ sonarqube:
   variables:
     SONAR_USER_HOME: $CI_PROJECT_DIR/.sonar
   script:
-    - sonar-scanner -Dsonar.projectKey=devsecops-labs -Dsonar.qualitygate.wait=true
+    - sonar-scanner -Dsonar.projectKey=platform-engineering-notes -Dsonar.qualitygate.wait=true
   allow_failure: false
 
 build:
@@ -51,6 +51,6 @@ trivy-config-scan:
 deploy:
   stage: deploy
   script:
-    - echo "Gates passed — update GitOps repo / let ArgoCD sync $IMAGE"
+    - echo "Gates passed — update GitOps repository for ArgoCD sync of $IMAGE"
   only:
     - main
